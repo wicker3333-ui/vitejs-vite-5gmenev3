@@ -1,6 +1,32 @@
 import { useState, useRef, useEffect } from "react";
 
-const PHRASES = {
+// ── Types ────────────────────────────────────────────────────────
+type ScenarioLine = { speaker: string; en: string; tr: string };
+
+type Phrase = {
+  en: string;
+  pt: string;
+  es: string;
+  pt_tip: string;
+  es_tip: string;
+  scenario: Record<string, ScenarioLine[]>;
+};
+
+type LangEntry = {
+  label: string;
+  flag: string;
+  accent: string;
+  soft: string;
+  border: string;
+  code: string;
+  tip: "pt_tip" | "es_tip";
+  tr: (p: Phrase) => string;
+};
+
+type Message = { role: "user" | "assistant"; content: string };
+
+// ── Data ─────────────────────────────────────────────────────────
+const PHRASES: Record<string, Phrase[]> = {
   "Greetings": [
     { en: "Hello", pt: "Olá", es: "Hola", pt_tip: "Say 'oh-LAH' — the accent lifts at the end.", es_tip: "Say 'OH-lah' — very open vowel.", scenario: { pt: [{ speaker: "You", en: "Hello, how are you?", tr: "Olá, como está?" }, { speaker: "Local", en: "I'm well, thank you!", tr: "Estou bem, obrigado!" }, { speaker: "You", en: "Nice to meet you.", tr: "Prazer em conhecê-lo." }], es: [{ speaker: "You", en: "Hello, how are you?", tr: "Hola, ¿cómo estás?" }, { speaker: "Local", en: "I'm well, thank you!", tr: "¡Estoy bien, gracias!" }] } },
     { en: "Good morning", pt: "Bom dia", es: "Buenos días", pt_tip: "'Bom' sounds like 'bong' without the g. 'Dia' is 'DEE-ah' in Portugal.", es_tip: "'BWEH-nos DEE-as' — roll gently into días.", scenario: { pt: [{ speaker: "You", en: "Good morning! How are you?", tr: "Bom dia! Como está?" }, { speaker: "Local", en: "Very well, thanks!", tr: "Muito bem, obrigado!" }], es: [{ speaker: "You", en: "Good morning!", tr: "¡Buenos días!" }, { speaker: "Local", en: "Good morning! Very well.", tr: "¡Buenos días! Muy bien." }] } },
@@ -49,15 +75,15 @@ const PHRASES = {
 };
 
 const CATEGORIES = Object.keys(PHRASES);
-const CAT_ICONS = { "Greetings": "👋", "Food & Dining": "🍽️", "Travel & Transport": "✈️", "Shopping": "🛍️", "Health & Emergencies": "🏥", "Directions": "🗺️" };
+const CAT_ICONS: Record<string, string> = { "Greetings": "👋", "Food & Dining": "🍽️", "Travel & Transport": "✈️", "Shopping": "🛍️", "Health & Emergencies": "🏥", "Directions": "🗺️" };
 
-const LANG = {
-  pt: { label: "Portuguese", flag: "🇵🇹", accent: "#34d399", soft: "rgba(52,211,153,0.12)", border: "rgba(52,211,153,0.2)", code: "pt-PT", tip: "pt_tip", tr: (p) => p.pt },
-  es: { label: "Spanish", flag: "🇪🇸", accent: "#f59e0b", soft: "rgba(245,158,11,0.12)", border: "rgba(245,158,11,0.2)", code: "es-ES", tip: "es_tip", tr: (p) => p.es },
+const LANG: Record<string, LangEntry> = {
+  pt: { label: "Portuguese", flag: "🇵🇹", accent: "#34d399", soft: "rgba(52,211,153,0.12)", border: "rgba(52,211,153,0.2)", code: "pt-PT", tip: "pt_tip", tr: (p: Phrase) => p.pt },
+  es: { label: "Spanish", flag: "🇪🇸", accent: "#f59e0b", soft: "rgba(245,158,11,0.12)", border: "rgba(245,158,11,0.2)", code: "es-ES", tip: "es_tip", tr: (p: Phrase) => p.es },
 };
 
 // ── Scenario Modal ──────────────────────────────────────────────
-function ScenarioModal({ phrase, lang, onClose }) {
+function ScenarioModal({ phrase, lang, onClose }: { phrase: Phrase; lang: string; onClose: () => void }) {
   const L = LANG[lang];
   return (
     <div onClick={onClose} style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.85)", zIndex:300, display:"flex", alignItems:"center", justifyContent:"center", padding:"1rem" }}>
@@ -70,7 +96,7 @@ function ScenarioModal({ phrase, lang, onClose }) {
           <button onClick={onClose} style={{ background:"none", border:"none", color:"#444466", fontSize:"1.4rem", cursor:"pointer", lineHeight:1 }}>×</button>
         </div>
         <div style={{ display:"flex", flexDirection:"column", gap:"0.65rem" }}>
-          {phrase.scenario[lang].map((line, i) => (
+          {phrase.scenario[lang].map((line: ScenarioLine, i: number) => (
             <div key={i} style={{ borderRadius:"0.6rem", padding:"0.8rem 1rem", background: line.speaker==="You" ? L.soft : "rgba(255,255,255,0.03)", borderLeft:`3px solid ${line.speaker==="You" ? L.accent : "#222235"}` }}>
               <div style={{ fontSize:"0.58rem", letterSpacing:"0.12em", textTransform:"uppercase", color: line.speaker==="You" ? L.accent : "#444466", marginBottom:"0.35rem" }}>{line.speaker}</div>
               <div style={{ fontSize:"0.75rem", color:"#555577", marginBottom:"0.3rem" }}>{line.en}</div>
@@ -90,20 +116,20 @@ function ScenarioModal({ phrase, lang, onClose }) {
 }
 
 // ── Pronunciation Modal ─────────────────────────────────────────
-function PronounceModal({ phrase, lang, onClose }) {
+function PronounceModal({ phrase, lang, onClose }: { phrase: Phrase; lang: string; onClose: () => void }) {
   const L = LANG[lang];
   const target = L.tr(phrase);
   const [stage, setStage] = useState("idle");
   const [heard, setHeard] = useState("");
   const [feedback, setFeedback] = useState("");
-  const recRef = useRef(null);
+  const recRef = useRef<any>(null);
 
   const start = () => {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) { setStage("error"); setFeedback("Speech recognition requires Chrome or Edge."); return; }
     const r = new SR(); r.lang = L.code; r.maxAlternatives = 1;
     r.onstart = () => setStage("listening");
-    r.onresult = async (e) => {
+    r.onresult = async (e: any) => {
       const said = e.results[0][0].transcript;
       setHeard(said); setStage("thinking");
       try {
@@ -158,22 +184,7 @@ function PronounceModal({ phrase, lang, onClose }) {
   );
 }
 
-// ── Text-to-Speech helper ───────────────────────────────────────
-function speak(text, langCode) {
-  if (!window.speechSynthesis) return;
-  window.speechSynthesis.cancel();
-  const utt = new SpeechSynthesisUtterance(text);
-  utt.lang = langCode;
-  utt.rate = 0.88;
-  utt.pitch = 1;
-  // Try to pick a voice matching the language
-  const voices = window.speechSynthesis.getVoices();
-  const match = voices.find(v => v.lang.startsWith(langCode.split("-")[0]));
-  if (match) utt.voice = match;
-  window.speechSynthesis.speak(utt);
-}
-
-function SpeakBtn({ text, langCode, accent, soft, border }) {
+function SpeakBtn({ text, langCode, accent, soft, border }: { text: string; langCode: string; accent: string; soft: string; border: string }) {
   const [playing, setPlaying] = useState(false);
   const handle = () => {
     if (!window.speechSynthesis) return;
@@ -196,7 +207,7 @@ function SpeakBtn({ text, langCode, accent, soft, border }) {
 }
 
 // ── Phrase Card (fully vertical) ────────────────────────────────
-function PhraseCard({ phrase, lang, onScenario, onPronounce }) {
+function PhraseCard({ phrase, lang, onScenario, onPronounce }: { phrase: Phrase; lang: string; onScenario: (p: Phrase) => void; onPronounce: (p: Phrase) => void }) {
   const L = LANG[lang];
   const [open, setOpen] = useState(false);
   const translation = L.tr(phrase);
@@ -237,12 +248,12 @@ export default function Lingua() {
   const [lang, setLang] = useState("pt");
   const [cat, setCat] = useState(CATEGORIES[0]);
   const [tab, setTab] = useState("phrases"); // phrases | coach
-  const [scenario, setScenario] = useState(null);
-  const [pronounce, setPronounce] = useState(null);
-  const [messages, setMessages] = useState([]);
+  const [scenario, setScenario] = useState<Phrase | null>(null);
+  const [pronounce, setPronounce] = useState<Phrase | null>(null);
+  const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
-  const chatEndRef = useRef(null);
+  const chatEndRef = useRef<HTMLDivElement>(null);
   const L = LANG[lang];
 
   // Reset coach on language switch
